@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -53,7 +55,10 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     options.Password.RequireNonAlphanumeric = true;
     options.User.RequireUniqueEmail = true;
     options.SignIn.RequireConfirmedEmail = true;
-    options.Lockout.MaxFailedAccessAttempts = 3;
+    // Con 3 intentos cualquiera podía bloquear cuentas ajenas tipeando mal la contraseña.
+    // 10 intentos + rate limit por IP del endpoint de auth hace ese abuso mucho más caro,
+    // y recuperar la contraseña levanta el bloqueo.
+    options.Lockout.MaxFailedAccessAttempts = 10;
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     options.Lockout.AllowedForNewUsers = true;
 })
@@ -141,6 +146,25 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxRequestBodySize = 50 * 1024 * 1024;
 });
 
+// Detrás de un proxy/load balancer, RemoteIpAddress es la IP del proxy y el rate limit
+// por IP mete a todos los usuarios en el mismo balde. Solo se confía en X-Forwarded-For
+// cuando viene de un proxy declarado en config (ReverseProxy:KnownProxies / KnownNetworks);
+// sin configuración no se confía en ningún encabezado.
+var knownProxies = builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [];
+var knownNetworks = builder.Configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [];
+var behindProxy = knownProxies.Length > 0 || knownNetworks.Length > 0;
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownProxies.Clear();
+    options.KnownNetworks.Clear();
+    foreach (var ip in knownProxies)
+        options.KnownProxies.Add(IPAddress.Parse(ip));
+    foreach (var cidr in knownNetworks)
+        options.KnownNetworks.Add(Microsoft.AspNetCore.HttpOverrides.IPNetwork.Parse(cidr));
+});
+
 builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
@@ -165,6 +189,9 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+
+if (behindProxy)
+    app.UseForwardedHeaders();
 
 // Read after Build() so test hosts can override this via ConfigureAppConfiguration
 // (builder.Configuration does not yet include those overrides before Build()).

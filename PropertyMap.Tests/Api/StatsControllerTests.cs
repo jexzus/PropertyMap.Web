@@ -55,7 +55,7 @@ public class StatsControllerTests : IClassFixture<TestWebApplicationFactory>
 
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
 
         var statsResp = await pubClient.GetAsync($"/api/stats/listings/{created.Id}");
         Assert.Equal(HttpStatusCode.OK, statsResp.StatusCode);

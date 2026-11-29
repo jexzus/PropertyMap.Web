@@ -76,7 +76,7 @@ public class DestacadoTests : IClassFixture<TestWebApplicationFactory>
         var (pubClient, listingId, _) = await CreateApprovedListingAsync();
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
 
         var resp = await pubClient.PatchAsync($"/api/properties/{listingId}/destacar", null);
 
@@ -91,7 +91,7 @@ public class DestacadoTests : IClassFixture<TestWebApplicationFactory>
         var (pubClient, listingId, _) = await CreateApprovedListingAsync();
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
 
         await pubClient.PatchAsync($"/api/properties/{listingId}/destacar", null);
         var secondResp = await pubClient.PatchAsync($"/api/properties/{listingId}/destacar", null);
@@ -106,7 +106,7 @@ public class DestacadoTests : IClassFixture<TestWebApplicationFactory>
         var (pubClient, listingId, _) = await CreateApprovedListingAsync();
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
         await pubClient.PatchAsync($"/api/properties/{listingId}/destacar", null);
 
         // Create a second listing AFTER the destacado one, so by FechaPublicacion alone

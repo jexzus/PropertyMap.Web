@@ -618,6 +618,9 @@ namespace PropertyMap.Infrastructure.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("Intentos")
+                        .HasColumnType("int");
+
                     b.Property<string>("Tipo")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -628,6 +631,9 @@ namespace PropertyMap.Infrastructure.Migrations
 
                     b.Property<bool>("Usado")
                         .HasColumnType("bit");
+
+                    b.Property<DateTime?>("VerificadoAt")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 

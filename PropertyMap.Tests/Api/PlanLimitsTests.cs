@@ -53,7 +53,7 @@ public class PlanLimitsTests : IClassFixture<TestWebApplicationFactory>
 
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var premium = plans!.First(p => p.Slug == "premium");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(premium.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, premium.Id);
 
         for (var i = 0; i < 4; i++)
         {

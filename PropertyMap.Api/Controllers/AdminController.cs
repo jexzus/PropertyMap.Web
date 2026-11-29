@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using PropertyMap.Core.DTOs.Admin;
+using PropertyMap.Core.DTOs.Plans;
 using PropertyMap.Core.DTOs.Reports;
 using PropertyMap.Core.Entities;
 using PropertyMap.Core.Enums;
@@ -18,17 +20,26 @@ public class AdminController : ControllerBase
     private readonly IReportRepository _reports;
     private readonly IAlertMatchingService _alertMatching;
     private readonly IAuditLogRepository _auditLog;
+    private readonly ISubscriptionRepository _subscriptions;
+    private readonly IPlanRepository _plans;
+    private readonly UserManager<ApplicationUser> _userManager;
 
     public AdminController(
         IListingRepository listings,
         IReportRepository reports,
         IAlertMatchingService alertMatching,
-        IAuditLogRepository auditLog)
+        IAuditLogRepository auditLog,
+        ISubscriptionRepository subscriptions,
+        IPlanRepository plans,
+        UserManager<ApplicationUser> userManager)
     {
         _listings = listings;
         _reports = reports;
         _alertMatching = alertMatching;
         _auditLog = auditLog;
+        _subscriptions = subscriptions;
+        _plans = plans;
+        _userManager = userManager;
     }
 
     [HttpGet("listings/pending")]
@@ -51,6 +62,8 @@ public class AdminController : ControllerBase
             ? EstadoPublicacion.Publicada
             : EstadoPublicacion.Borrador;
         listing.FechaActualizacion = DateTime.UtcNow;
+        if (request.Aprobar)
+            listing.FechaPublicacion = DateTime.UtcNow;
 
         await _listings.UpdateAsync(listing);
 
@@ -131,6 +144,43 @@ public class AdminController : ControllerBase
         }
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Activa un plan (incluidos los pagos) para un usuario. Es la única vía para planes
+    /// pagos hasta que exista una pasarela de pago con webhook verificado.
+    /// </summary>
+    [HttpPut("users/{userId}/subscription")]
+    public async Task<IActionResult> AssignSubscription(string userId, SubscribeRequest request)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null) return NotFound(new { message = "Usuario no encontrado." });
+
+        var plan = await _plans.GetByIdAsync(request.PlanId);
+        if (plan is null || !plan.Activo) return NotFound(new { message = "El plan no existe o no está disponible." });
+
+        var sub = await _subscriptions.CreateOrReplaceAsync(user.Id, plan.Id, DateTime.UtcNow.AddMonths(1));
+
+        try
+        {
+            await _auditLog.AddAsync(new AuditLog
+            {
+                UserId = User.FindFirstValue(ClaimTypes.NameIdentifier),
+                Accion = "AsignarPlan",
+                Entidad = "Subscription",
+                EntidadId = sub.Id.ToString(),
+                Detalles = $"Usuario {user.Id} → plan {plan.Slug}",
+                IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString()
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error al registrar audit log para suscripción {sub.Id}: {ex.Message}");
+        }
+
+        return Ok(new SubscriptionDto(
+            sub.Id, sub.PlanId, sub.Plan.Nombre, sub.Estado,
+            sub.FechaInicio, sub.FechaVencimiento, sub.AutoRenovar));
     }
 
     [HttpGet("audit-logs")]

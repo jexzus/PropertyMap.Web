@@ -59,26 +59,17 @@ public class LockoutTests : IClassFixture<TestWebApplicationFactory>
     private async Task<string> CreateVerifiedUserAsync(HttpClient client)
     {
         var email = $"lockout_{Guid.NewGuid()}@test.com";
-        await client.PostAsJsonAsync("/api/auth/register",
-            new RegisterRequest("Lock", "Out", email, "Test123!", "Test123!"));
-
-        using var scope = _factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = await userManager.FindByEmailAsync(email);
-        user!.EmailConfirmed = true;
-        user.Estado = EstadoUsuario.Activo;
-        await userManager.UpdateAsync(user);
-
+        await TestAuthHelper.CreateVerifiedUserAsync(_factory, email, "Test123!", "Lock", "Out");
         return email;
     }
 
     [Fact]
-    public async Task Login_ThreeFailedAttempts_ThenLocksOut()
+    public async Task Login_TenFailedAttempts_ThenLocksOut()
     {
         var client = _factory.CreateClient();
         var email = await CreateVerifiedUserAsync(client);
 
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 10; i++)
         {
             var failResp = await client.PostAsJsonAsync("/api/auth/login",
                 new LoginRequest(email, "WrongPassword1!"));

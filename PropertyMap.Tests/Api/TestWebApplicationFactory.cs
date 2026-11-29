@@ -84,38 +84,73 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
 
 public class NoOpEmailService : IEmailService
 {
-    public Task SendEmailVerificationAsync(string toEmail, string toName, string token) => Task.CompletedTask;
+    /// <summary>Último código enviado a cada email, para que los tests puedan completar los flujos.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> UltimoCodigo = new();
+
+    public Task SendEmailVerificationAsync(string toEmail, string toName, string token)
+    {
+        UltimoCodigo[toEmail] = token;
+        return Task.CompletedTask;
+    }
     public Task SendPasswordResetAsync(string toEmail, string toName, string token, string resetUrl) => Task.CompletedTask;
     public Task SendWelcomeAsync(string toEmail, string toName) => Task.CompletedTask;
     public Task SendNuevaConsultaAsync(string toEmail, string publisherNombre, string propertyTitulo, string userNombre, string mensaje) => Task.CompletedTask;
     public Task SendNuevaRespuestaAsync(string toEmail, string userNombre, string propertyTitulo, string publisherNombre, string mensaje) => Task.CompletedTask;
     public Task SendAlertMatchAsync(string toEmail, string userNombre, string alertNombre, string propertyTitulo, int propertyId) => Task.CompletedTask;
     public Task SendReportConfirmationAsync(string toEmail, string userNombre, string propertyTitulo) => Task.CompletedTask;
-    public Task SendCodigoRecuperacionAsync(string toEmail, string toName, string codigo) => Task.CompletedTask;
+    public Task SendCodigoRecuperacionAsync(string toEmail, string toName, string codigo)
+    {
+        UltimoCodigo[toEmail] = codigo;
+        return Task.CompletedTask;
+    }
 }
 
 public static class TestAuthHelper
 {
+    /// <summary>
+    /// Crea un usuario con email ya confirmado directamente vía UserManager
+    /// (el endpoint legacy /api/auth/register ya no existe).
+    /// </summary>
+    public static async Task<PropertyMap.Core.Entities.ApplicationUser> CreateVerifiedUserAsync(
+        TestWebApplicationFactory factory, string email, string password,
+        string nombre = "Test", string apellido = "User", params string[] roles)
+    {
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<PropertyMap.Core.Entities.ApplicationUser>>();
+        var user = new PropertyMap.Core.Entities.ApplicationUser
+        {
+            UserName = email, Email = email,
+            Nombre = nombre, Apellido = apellido, EmailConfirmed = true,
+            Estado = PropertyMap.Core.Enums.EstadoUsuario.Activo
+        };
+        var result = await userManager.CreateAsync(user, password);
+        if (!result.Succeeded)
+            throw new InvalidOperationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+        foreach (var role in roles.Length == 0 ? new[] { "User" } : roles)
+            await userManager.AddToRoleAsync(user, role);
+        return user;
+    }
+
+    /// <summary>Activa un plan (también pagos) como lo haría un admin tras confirmar el pago.</summary>
+    public static async Task GrantPlanAsync(TestWebApplicationFactory factory, HttpClient userClient, int planId)
+    {
+        var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler()
+            .ReadJwtToken(userClient.DefaultRequestHeaders.Authorization!.Parameter);
+        var userId = jwt.Claims.First(c =>
+            c.Type == System.Security.Claims.ClaimTypes.NameIdentifier || c.Type == "nameid").Value;
+
+        using var scope = factory.Services.CreateScope();
+        var subs = scope.ServiceProvider.GetRequiredService<ISubscriptionRepository>();
+        await subs.CreateOrReplaceAsync(userId, planId, DateTime.UtcNow.AddMonths(1));
+    }
+
     public static async Task<(HttpClient client, string userId)> CreateAuthenticatedPublisherAsync(
         TestWebApplicationFactory factory)
     {
         var client = factory.CreateClient();
         var email = $"pub_{Guid.NewGuid()}@test.com";
 
-        // Registrar usuario
-        await client.PostAsJsonAsync("/api/auth/register",
-            new PropertyMap.Core.DTOs.Auth.RegisterRequest("Test", "Publisher", email, "Test123!", "Test123!"));
-
-        // Confirmar email directamente via UserManager
-        using var scope = factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<PropertyMap.Core.Entities.ApplicationUser>>();
-        var user = await userManager.FindByEmailAsync(email);
-        user!.EmailConfirmed = true;
-        user.Estado = PropertyMap.Core.Enums.EstadoUsuario.Activo;
-        await userManager.UpdateAsync(user);
-
-        // Asignar rol Publisher
-        await userManager.AddToRoleAsync(user, "Publisher");
+        var user = await CreateVerifiedUserAsync(factory, email, "Test123!", "Test", "Publisher", "User", "Publisher");
 
         // Login
         var loginResp = await client.PostAsJsonAsync("/api/auth/login",
@@ -134,17 +169,8 @@ public static class TestAuthHelper
         var client = factory.CreateClient();
         var email = $"user_{Guid.NewGuid()}@test.com";
 
-        await client.PostAsJsonAsync("/api/auth/register",
-            new PropertyMap.Core.DTOs.Auth.RegisterRequest("Test", "User", email, "Test123!", "Test123!"));
-
-        using var scope = factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<PropertyMap.Core.Entities.ApplicationUser>>();
-        var user = await userManager.FindByEmailAsync(email);
-        user!.EmailConfirmed = true;
-        user.Estado = PropertyMap.Core.Enums.EstadoUsuario.Activo;
-        await userManager.UpdateAsync(user);
-
         // No Publisher role — plain user
+        var user = await CreateVerifiedUserAsync(factory, email, "Test123!", "Test", "User", "User");
         var loginResp = await client.PostAsJsonAsync("/api/auth/login",
             new PropertyMap.Core.DTOs.Auth.LoginRequest(email, "Test123!"));
         var auth = await loginResp.Content.ReadFromJsonAsync<PropertyMap.Core.DTOs.Auth.AuthResponse>();
