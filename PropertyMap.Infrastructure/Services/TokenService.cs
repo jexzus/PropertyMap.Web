@@ -50,10 +50,21 @@ public class TokenService : ITokenService
 
     public string GenerateRefreshToken()
     {
-        var bytes = new byte[64];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(bytes);
+        var bytes = RandomNumberGenerator.GetBytes(64);
         return Convert.ToBase64String(bytes);
+    }
+
+    public string HashRefreshToken(string refreshToken) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
+
+    public bool RefreshTokenMatches(string? storedHash, string? presentedToken)
+    {
+        if (string.IsNullOrEmpty(storedHash) || string.IsNullOrEmpty(presentedToken))
+            return false;
+
+        var presentedHash = Encoding.ASCII.GetBytes(HashRefreshToken(presentedToken));
+        var stored = Encoding.ASCII.GetBytes(storedHash);
+        return CryptographicOperations.FixedTimeEquals(presentedHash, stored);
     }
 
     public ClaimsPrincipal? ValidateExpiredToken(string token)
@@ -74,7 +85,12 @@ public class TokenService : ITokenService
 
         try
         {
-            return handler.ValidateToken(token, parameters, out _);
+            var principal = handler.ValidateToken(token, parameters, out var validated);
+            // Solo aceptamos tokens firmados con el algoritmo que emitimos.
+            if (validated is not JwtSecurityToken jwt ||
+                !jwt.Header.Alg.Equals(SecurityAlgorithms.HmacSha256, StringComparison.Ordinal))
+                return null;
+            return principal;
         }
         catch
         {

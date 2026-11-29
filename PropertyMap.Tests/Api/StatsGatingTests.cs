@@ -82,7 +82,7 @@ public class StatsGatingTests : IClassFixture<TestWebApplicationFactory>
 
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
 
         var resp = await pubClient.GetAsync($"/api/stats/listings/{listingId}");
         var stats = await resp.Content.ReadFromJsonAsync<ListingStatsDto>();
@@ -110,7 +110,7 @@ public class StatsGatingTests : IClassFixture<TestWebApplicationFactory>
 
         var plans = await (await pubClient.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var profesional = plans!.First(p => p.Slug == "profesional");
-        await pubClient.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        await TestAuthHelper.GrantPlanAsync(_factory, pubClient, profesional.Id);
 
         var resp = await pubClient.GetAsync("/api/stats/mine");
         var stats = await resp.Content.ReadFromJsonAsync<List<ListingStatsDto>>();

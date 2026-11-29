@@ -98,7 +98,8 @@ public class PropertiesController : ControllerBase
             Antiguedad = request.Antiguedad,
             Cochera = request.Cochera,
             Amenities = request.Amenities,
-            Estado = EstadoPublicacion.Publicada,
+            // Toda publicación nueva entra a la cola de moderación; la publica un admin.
+            Estado = EstadoPublicacion.PendienteAprobacion,
             FechaPublicacion = DateTime.UtcNow,
             FechaActualizacion = DateTime.UtcNow
         };
@@ -184,6 +185,9 @@ public class PropertiesController : ControllerBase
 
         if (!isAdmin)
         {
+            if (listing.Estado == EstadoPublicacion.Eliminada)
+                return NotFound();
+
             var allowed = new[] { EstadoPublicacion.Pausada, EstadoPublicacion.PendienteAprobacion };
             if (!allowed.Contains(request.NuevoEstado))
                 return BadRequest(new { message = "Solo podés pausar o enviar a revisión tu propiedad." });

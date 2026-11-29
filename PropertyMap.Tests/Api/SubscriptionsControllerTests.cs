@@ -25,34 +25,34 @@ public class SubscriptionsControllerTests : IClassFixture<TestWebApplicationFact
     }
 
     [Fact]
-    public async Task Subscribe_ThenGetMine_ReturnsSubscription()
+    public async Task Subscribe_FreePlan_ThenGetMine_ReturnsSubscription()
     {
         var (client, _) = await TestAuthHelper.CreateAuthenticatedUserAsync(_factory);
         var plans = await (await client.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
-        var profesional = plans!.First(p => p.Slug == "profesional");
+        var gratuito = plans!.First(p => p.Slug == "gratuito");
 
-        var subscribeResp = await client.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(profesional.Id));
+        var subscribeResp = await client.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(gratuito.Id));
         Assert.Equal(HttpStatusCode.OK, subscribeResp.StatusCode);
 
         var mineResp = await client.GetAsync("/api/subscriptions/mine");
         var sub = await mineResp.Content.ReadFromJsonAsync<SubscriptionDto>();
         Assert.NotNull(sub);
-        Assert.Equal(profesional.Id, sub!.PlanId);
-        Assert.Equal("Profesional", sub.PlanNombre);
+        Assert.Equal(gratuito.Id, sub!.PlanId);
+        Assert.Equal("Gratuito", sub.PlanNombre);
     }
 
     [Fact]
-    public async Task Subscribe_Twice_ReplacesExistingSubscription()
+    public async Task Subscribe_FreePlan_ReplacesExistingPaidSubscription()
     {
         var (client, _) = await TestAuthHelper.CreateAuthenticatedUserAsync(_factory);
         var plans = await (await client.GetAsync("/api/plans")).Content.ReadFromJsonAsync<List<PlanDto>>();
         var gratuito = plans!.First(p => p.Slug == "gratuito");
         var premium = plans!.First(p => p.Slug == "premium");
 
+        await TestAuthHelper.GrantPlanAsync(_factory, client, premium.Id);
         await client.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(gratuito.Id));
-        await client.PostAsJsonAsync("/api/subscriptions", new SubscribeRequest(premium.Id));
 
         var sub = await (await client.GetAsync("/api/subscriptions/mine")).Content.ReadFromJsonAsync<SubscriptionDto>();
-        Assert.Equal(premium.Id, sub!.PlanId);
+        Assert.Equal(gratuito.Id, sub!.PlanId);
     }
 }
